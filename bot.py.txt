@@ -1,0 +1,100 @@
+import os
+from openai import OpenAI
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    ApplicationBuilder, CommandHandler, MessageHandler,
+    ContextTypes, CallbackQueryHandler, filters
+)
+
+TOKEN = os.getenv("BOT_TOKEN")
+OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+
+client = OpenAI(api_key=OPENAI_KEY)
+
+def ask_ai(prompt: str) -> str:
+    response = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("📅 План дня", callback_data="day")],
+        [InlineKeyboardButton("📆 План недели", callback_data="week")],
+        [InlineKeyboardButton("🔥 Мотивация", callback_data="motivation")],
+        [InlineKeyboardButton("⭐ Premium", callback_data="premium")],
+    ]
+
+    await update.message.reply_text(
+        "Привет! Я твой AI Life Coach. Что делаем?",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "day":
+        context.user_data["mode"] = "day"
+        await query.edit_message_text("Опиши, чем планируешь заняться сегодня.")
+
+    elif query.data == "week":
+        context.user_data["mode"] = "week"
+        await query.edit_message_text("Опиши цели на неделю:")
+
+    elif query.data == "motivation":
+        text = ask_ai("Сгенерируй короткую мотивационную фразу на русском.")
+        await query.edit_message_text(text)
+
+    elif query.data == "premium":
+        await query.edit_message_text(
+            "⭐ PREMIUM\n\n"
+            "• Глубокий недельный анализ\n"
+            "• Личный AI-коучинг\n"
+            "• Индивидуальные планы развития\n\n"
+            "Стоимость: 5$ / месяц\n\n"
+            "Поддерживаются оплаты TON/USDT\n"
+            "Напиши /premium чтобы оформить подписку."
+        )
+
+
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mode = context.user_data.get("mode")
+
+    if mode == "day":
+        result = ask_ai(f"Составь структурированный план дня: {update.message.text}")
+        await update.message.reply_text(result)
+        context.user_data["mode"] = None
+
+    elif mode == "week":
+        result = ask_ai(f"Составь план недели с целями и рекомендациями: {update.message.text}")
+        await update.message.reply_text(result)
+        context.user_data["mode"] = None
+
+    else:
+        await update.message.reply_text("Я тебя не понял. Нажми /start")
+
+
+async def premium(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Для оформления подписки напиши мне сюда свой TON-адрес — я подготовлю инструкцию.\n\n"
+        "Скоро будет автоматическая оплата."
+    )
+
+
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("premium", premium))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.TEXT, text_handler))
+
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
